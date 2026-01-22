@@ -1,0 +1,986 @@
+openapi: 3.0.3
+info:
+  title: Video Pre-Analysis System API
+  description: |
+    API for the Video Pre-Analysis System (方案B).
+    
+    This system provides automatic video pre-analysis with scene detection,
+    feature extraction, and instant querying capabilities. It supports
+    flexible highlight generation using Remotion Lambda parallel rendering.
+    
+    ## Key Features
+    - Automatic pre-analysis triggered on video upload
+    - Multi-dimensional scene feature extraction (visual, emotional, narrative, audio)
+    - Natural language and structured scene queries
+    - Remotion Lambda parallel rendering for fast highlight generation
+    
+    ## Architecture
+    - Event-Driven + Serverless architecture
+    - DynamoDB for scene index storage
+    - Amazon Bedrock Nova for video analysis
+    - Remotion Lambda for parallel video rendering
+  version: 1.0.0
+  contact:
+    name: Video Pre-Analysis System Team
+  license:
+    name: MIT
+
+servers:
+  - url: https://api.example.com/api/v1
+    description: Production server
+  - url: http://localhost:3000/api/v1
+    description: Local development server
+
+tags:
+  - name: Videos
+    description: Video upload and management
+  - name: Pre-Analysis
+    description: Pre-analysis status and progress
+  - name: Query
+    description: Scene query operations
+  - name: Render
+    description: Highlight video rendering
+
+paths:
+  /videos/upload:
+    post:
+      tags:
+        - Videos
+      summary: Request video upload URL
+      description: |
+        Generate a presigned S3 URL for direct video upload.
+        After upload completes, pre-analysis is automatically triggered via S3 event.
+      operationId: requestUpload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadRequest'
+            examples:
+              basic:
+                summary: Basic upload request
+                value:
+                  filename: "my_video.mp4"
+                  content_type: "video/mp4"
+                  file_size: 104857600
+              with_metadata:
+                summary: Upload with video metadata
+                value:
+                  filename: "sports_highlight.mp4"
+                  content_type: "video/mp4"
+                  file_size: 524288000
+                  duration: 1800.5
+                  resolution: "1920x1080"
+      responses:
+        '200':
+          description: Upload URL generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /videos/{video_id}/pre-analysis-status:
+    get:
+      tags:
+        - Pre-Analysis
+      summary: Get pre-analysis status
+      description: |
+        Query the pre-analysis progress and status of a video.
+        Returns progress percentage, current stage, and completion details.
+      operationId: getPreAnalysisStatus
+      parameters:
+        - $ref: '#/components/parameters/VideoId'
+      responses:
+        '200':
+          description: Pre-analysis status retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreAnalysisStatusResponse'
+              examples:
+                analyzing:
+                  summary: Pre-analysis in progress
+                  value:
+                    video_id: "vid_abc123"
+                    status: "pre_analyzing"
+                    progress: 0.65
+                    current_stage: "feature_extraction"
+                    elapsed_time: 450
+                    estimated_remaining_time: 240
+                completed:
+                  summary: Pre-analysis completed
+                  value:
+                    video_id: "vid_abc123"
+                    status: "indexed"
+                    progress: 1.0
+                    current_stage: "completed"
+                    scene_count: 45
+                    elapsed_time: 720
+                    estimated_remaining_time: 0
+        '404':
+          description: Video not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /videos/{video_id}/query:
+    post:
+      tags:
+        - Query
+      summary: Query scenes
+      description: |
+        Query scenes in a video using natural language or structured queries.
+        Returns matched scenes with relevance scores and match reasons.
+        
+        ## Query Types
+        
+        ### Natural Language Query
+        ```json
+        {
+          "query": "find all exciting goal scenes",
+          "limit": 10
+        }
+        ```
+        
+        ### Structured Query
+        ```json
+        {
+          "query": {
+            "action_intensity": {">": 0.8},
+            "emotion_type": "excitement",
+            "tags": ["goal"]
+          },
+          "limit": 10
+        }
+        ```
+      operationId: queryScenes
+      parameters:
+        - $ref: '#/components/parameters/VideoId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueryRequest'
+            examples:
+              natural_language:
+                summary: Natural language query
+                value:
+                  query: "find all exciting goal scenes"
+                  limit: 10
+                  use_cache: true
+              structured:
+                summary: Structured query
+                value:
+                  query:
+                    action_intensity:
+                      operator: ">"
+                      value: 0.8
+                    emotion_type: "excitement"
+                    is_climax: true
+                  limit: 5
+                  use_cache: true
+      responses:
+        '200':
+          description: Query executed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueryResponse'
+        '400':
+          description: Invalid query
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Video not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Video not indexed yet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /videos/{video_id}/render:
+    post:
+      tags:
+        - Render
+      summary: Render highlight video
+      description: |
+        Trigger Remotion Lambda parallel rendering for selected scenes.
+        Returns a job ID for progress tracking.
+        
+        ## Remotion Lambda Configuration
+        The system automatically calculates optimal rendering parameters:
+        - `framesPerLambda`: Optimized based on video duration (20-50 frames)
+        - `concurrency`: Number of parallel Lambda instances
+        - `memorySize`: Based on resolution (2GB-10GB)
+        - `timeout`: Based on frames per Lambda
+        
+        ## Render Configuration Options
+        - `resolution`: 720p, 1080p, 4k
+        - `format`: mp4, webm
+        - `codec`: h264, h265, vp8, vp9
+        - `fps`: 1-60
+        - `transition`: none, fade, crossfade, wipe
+      operationId: renderHighlights
+      parameters:
+        - $ref: '#/components/parameters/VideoId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenderRequest'
+            examples:
+              basic:
+                summary: Basic render request
+                value:
+                  scene_ids:
+                    - "scene_abc123_001"
+                    - "scene_abc123_005"
+                    - "scene_abc123_012"
+              with_config:
+                summary: Render with custom configuration
+                value:
+                  scene_ids:
+                    - "scene_abc123_001"
+                    - "scene_abc123_005"
+                  render_config:
+                    resolution: "1080p"
+                    format: "mp4"
+                    codec: "h264"
+                    fps: 30
+                    transition: "fade"
+      responses:
+        '202':
+          description: Render job created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenderResponse'
+        '400':
+          description: Invalid render request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Video or scene not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Video not indexed yet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  parameters:
+    VideoId:
+      name: video_id
+      in: path
+      required: true
+      description: Unique video identifier
+      schema:
+        type: string
+        pattern: '^vid_[a-f0-9]{12}$'
+        example: "vid_abc123def456"
+
+  schemas:
+    # Upload Schemas
+    UploadRequest:
+      type: object
+      required:
+        - filename
+        - content_type
+        - file_size
+      properties:
+        filename:
+          type: string
+          description: Original filename
+          example: "my_video.mp4"
+        content_type:
+          type: string
+          description: MIME type of the video
+          enum:
+            - video/mp4
+            - video/quicktime
+            - video/x-msvideo
+            - video/webm
+            - video/x-matroska
+          example: "video/mp4"
+        file_size:
+          type: integer
+          description: File size in bytes
+          minimum: 1
+          maximum: 10737418240  # 10GB
+          example: 104857600
+        duration:
+          type: number
+          format: float
+          description: Video duration in seconds (optional)
+          minimum: 0
+          maximum: 14400  # 4 hours
+          example: 1800.5
+        resolution:
+          type: string
+          description: Video resolution (optional)
+          example: "1920x1080"
+
+    UploadResponse:
+      type: object
+      required:
+        - video_id
+        - upload_url
+        - expires_in
+        - s3_bucket
+        - s3_key
+      properties:
+        video_id:
+          type: string
+          description: Unique video identifier
+          example: "vid_abc123def456"
+        upload_url:
+          type: string
+          format: uri
+          description: Presigned S3 URL for upload
+          example: "https://s3.amazonaws.com/bucket/key?signature=..."
+        expires_in:
+          type: integer
+          description: URL expiration time in seconds
+          example: 900
+        s3_bucket:
+          type: string
+          description: S3 bucket name
+          example: "video-preanalysis-bucket"
+        s3_key:
+          type: string
+          description: S3 object key
+          example: "videos/2024/12/17/vid_abc123/my_video.mp4"
+
+    # Pre-Analysis Status Schemas
+    PreAnalysisStatusResponse:
+      type: object
+      required:
+        - video_id
+        - status
+        - progress
+        - current_stage
+      properties:
+        video_id:
+          type: string
+          description: Video identifier
+          example: "vid_abc123def456"
+        status:
+          type: string
+          description: Pre-analysis status
+          enum:
+            - uploaded
+            - pre_analyzing
+            - indexed
+            - pre_analysis_failed
+          example: "pre_analyzing"
+        progress:
+          type: number
+          format: float
+          description: Progress percentage (0.0-1.0)
+          minimum: 0
+          maximum: 1
+          example: 0.65
+        current_stage:
+          type: string
+          description: Current processing stage
+          enum:
+            - pending
+            - analyzing
+            - scene_analysis
+            - feature_extraction
+            - index_building
+            - completed
+            - failed
+          example: "feature_extraction"
+        scene_count:
+          type: integer
+          description: Number of scenes detected (when completed)
+          example: 45
+        elapsed_time:
+          type: integer
+          description: Elapsed time in seconds
+          example: 450
+        estimated_remaining_time:
+          type: integer
+          description: Estimated remaining time in seconds
+          example: 240
+        error_message:
+          type: string
+          description: Error message (when failed)
+          example: "Nova API rate limit exceeded"
+
+    # Query Schemas
+    QueryRequest:
+      type: object
+      required:
+        - query
+      properties:
+        query:
+          oneOf:
+            - type: string
+              description: Natural language query
+              example: "find all exciting goal scenes"
+            - $ref: '#/components/schemas/StructuredQuery'
+        limit:
+          type: integer
+          description: Maximum number of results
+          minimum: 1
+          maximum: 100
+          default: 10
+          example: 10
+        use_cache:
+          type: boolean
+          description: Whether to use cached results
+          default: true
+          example: true
+
+    StructuredQuery:
+      type: object
+      description: Structured query conditions
+      properties:
+        # Visual features
+        action_intensity:
+          $ref: '#/components/schemas/RangeCondition'
+        camera_movement:
+          type: string
+          enum: [static, pan, zoom, tracking, handheld]
+        color_palette:
+          type: string
+          enum: [warm, cool, neutral, vibrant, muted]
+        composition_quality:
+          $ref: '#/components/schemas/RangeCondition'
+        # Emotional features
+        emotion_type:
+          type: string
+          enum: [joy, excitement, sadness, anger, fear, surprise, neutral]
+        emotion_intensity:
+          $ref: '#/components/schemas/RangeCondition'
+        audience_reaction:
+          type: string
+          enum: [applause, laughter, silence, cheering]
+        # Narrative features
+        story_importance:
+          $ref: '#/components/schemas/RangeCondition'
+        is_climax:
+          type: boolean
+        is_turning_point:
+          type: boolean
+        is_resolution:
+          type: boolean
+        narrative_role:
+          type: string
+          enum: [setup, conflict, climax, resolution]
+        # Audio features
+        music_intensity:
+          $ref: '#/components/schemas/RangeCondition'
+        has_speech:
+          type: boolean
+        # Metadata
+        tags:
+          type: array
+          items:
+            type: string
+          example: ["goal", "celebration"]
+        objects:
+          type: array
+          items:
+            type: string
+          example: ["ball", "player"]
+        min_duration:
+          type: number
+          format: float
+          description: Minimum scene duration in seconds
+        max_duration:
+          type: number
+          format: float
+          description: Maximum scene duration in seconds
+
+    RangeCondition:
+      type: object
+      required:
+        - operator
+        - value
+      properties:
+        operator:
+          type: string
+          enum: ["=", "!=", ">", ">=", "<", "<=", "in", "contains"]
+          example: ">"
+        value:
+          oneOf:
+            - type: number
+            - type: array
+              items:
+                type: number
+          example: 0.8
+
+    QueryResponse:
+      type: object
+      required:
+        - video_id
+        - query
+        - total_matches
+        - scenes
+        - query_time_ms
+      properties:
+        video_id:
+          type: string
+          example: "vid_abc123def456"
+        query:
+          oneOf:
+            - type: string
+            - type: object
+        total_matches:
+          type: integer
+          description: Total number of matching scenes
+          example: 12
+        scenes:
+          type: array
+          items:
+            $ref: '#/components/schemas/MatchedScene'
+        query_time_ms:
+          type: number
+          format: float
+          description: Query execution time in milliseconds
+          example: 45.5
+        filters_applied:
+          type: array
+          items:
+            type: string
+          description: List of filters applied
+          example: ["action_intensity > 0.8", "emotion_type = excitement"]
+
+    MatchedScene:
+      type: object
+      required:
+        - scene_id
+        - start_time
+        - end_time
+        - duration
+        - match_score
+        - match_reasons
+      properties:
+        scene_id:
+          type: string
+          example: "scene_abc123_001"
+        start_time:
+          type: number
+          format: float
+          description: Scene start time in seconds
+          example: 45.2
+        end_time:
+          type: number
+          format: float
+          description: Scene end time in seconds
+          example: 52.8
+        duration:
+          type: number
+          format: float
+          description: Scene duration in seconds
+          example: 7.6
+        match_score:
+          type: number
+          format: float
+          description: Match relevance score (0.0-1.0)
+          minimum: 0
+          maximum: 1
+          example: 0.92
+        match_reasons:
+          type: array
+          items:
+            type: string
+          description: Reasons for the match
+          example: ["high action intensity", "excitement emotion", "goal tag"]
+        keyframe_url:
+          type: string
+          format: uri
+          description: URL to scene keyframe image
+          example: "https://s3.amazonaws.com/bucket/keyframes/scene_001.jpg"
+        description:
+          type: string
+          description: Scene description
+          example: "Player scores winning goal, crowd erupts in celebration"
+        tags:
+          type: array
+          items:
+            type: string
+          example: ["goal", "celebration", "crowd"]
+
+    # Render Schemas
+    RenderRequest:
+      type: object
+      required:
+        - scene_ids
+      properties:
+        scene_ids:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 100
+          description: List of scene IDs to include in highlight
+          example: ["scene_abc123_001", "scene_abc123_005", "scene_abc123_012"]
+        render_config:
+          $ref: '#/components/schemas/RenderConfig'
+
+    RenderConfig:
+      type: object
+      description: |
+        Render configuration options.
+        All fields are optional with sensible defaults.
+      properties:
+        resolution:
+          type: string
+          description: Output video resolution
+          enum: ["720p", "1080p", "4k"]
+          default: "1080p"
+          example: "1080p"
+        format:
+          type: string
+          description: Output video format
+          enum: ["mp4", "webm"]
+          default: "mp4"
+          example: "mp4"
+        codec:
+          type: string
+          description: Video codec
+          enum: ["h264", "h265", "vp8", "vp9"]
+          default: "h264"
+          example: "h264"
+        fps:
+          type: integer
+          description: Frames per second
+          minimum: 1
+          maximum: 60
+          default: 30
+          example: 30
+        transition:
+          type: string
+          description: Transition effect between scenes
+          enum: ["none", "fade", "crossfade", "wipe"]
+          default: "fade"
+          example: "fade"
+
+    RenderResponse:
+      type: object
+      required:
+        - job_id
+        - status
+        - estimated_time
+        - video_id
+        - scene_count
+        - total_duration
+        - render_config
+        - remotion_config
+      properties:
+        job_id:
+          type: string
+          description: Unique render job identifier
+          example: "job_abc123def456"
+        status:
+          type: string
+          description: Render job status
+          enum: [pending, rendering, completed, failed]
+          example: "pending"
+        estimated_time:
+          type: integer
+          description: Estimated render time in seconds
+          example: 120
+        video_id:
+          type: string
+          description: Source video identifier
+          example: "vid_abc123def456"
+        scene_count:
+          type: integer
+          description: Number of scenes in highlight
+          example: 5
+        total_duration:
+          type: number
+          format: float
+          description: Total highlight duration in seconds
+          example: 45.5
+        render_config:
+          $ref: '#/components/schemas/RenderConfig'
+        remotion_config:
+          $ref: '#/components/schemas/RemotionConfig'
+
+    RemotionConfig:
+      type: object
+      description: |
+        Remotion Lambda configuration calculated by the system.
+        These parameters are automatically optimized based on video characteristics.
+      required:
+        - framesPerLambda
+        - concurrency
+        - memorySize
+        - timeout
+        - totalFrames
+      properties:
+        framesPerLambda:
+          type: integer
+          description: |
+            Number of frames per Lambda instance.
+            Optimized based on video duration:
+            - ≤1 min: 20 frames (speed priority)
+            - 1-5 min: 30 frames (balanced)
+            - 5-30 min: 40 frames (cost priority)
+            - >30 min: 50 frames (cost priority)
+          minimum: 10
+          maximum: 100
+          example: 30
+        concurrency:
+          type: integer
+          description: Number of parallel Lambda instances
+          minimum: 1
+          example: 300
+        memorySize:
+          type: integer
+          description: |
+            Lambda memory size in MB.
+            Based on resolution:
+            - 720p: 2048 MB
+            - 1080p: 3008 MB
+            - 4k: 10240 MB
+          enum: [2048, 3008, 10240]
+          example: 3008
+        timeout:
+          type: integer
+          description: Lambda timeout in seconds (max 900)
+          minimum: 30
+          maximum: 900
+          example: 39
+        totalFrames:
+          type: integer
+          description: Total number of frames to render
+          example: 9000
+
+    # Common Schemas
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          description: Error message
+          example: "Video not found: vid_abc123"
+
+    # Scene Feature Schemas (for reference)
+    VisualFeatures:
+      type: object
+      description: Visual characteristics of a scene
+      properties:
+        action_intensity:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          description: Level of movement and dynamic activity
+          example: 0.85
+        camera_movement:
+          type: string
+          enum: [static, pan, zoom, tracking, handheld]
+          example: "tracking"
+        color_palette:
+          type: string
+          enum: [warm, cool, neutral, vibrant, muted]
+          example: "warm"
+        composition_quality:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          example: 0.9
+        brightness:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          example: 0.7
+        contrast:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          example: 0.6
+
+    EmotionalFeatures:
+      type: object
+      description: Emotional characteristics of a scene
+      properties:
+        emotion_type:
+          type: string
+          enum: [joy, excitement, sadness, anger, fear, surprise, neutral]
+          example: "excitement"
+        emotion_intensity:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          example: 0.9
+        facial_expressions:
+          type: array
+          items:
+            type: string
+          example: ["smile", "surprise"]
+        audience_reaction:
+          type: string
+          enum: [applause, laughter, silence, cheering]
+          example: "applause"
+
+    NarrativeFeatures:
+      type: object
+      description: Narrative characteristics of a scene
+      properties:
+        story_importance:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          example: 0.95
+        is_climax:
+          type: boolean
+          example: true
+        is_turning_point:
+          type: boolean
+          example: false
+        is_resolution:
+          type: boolean
+          example: false
+        narrative_role:
+          type: string
+          enum: [setup, conflict, climax, resolution]
+          example: "climax"
+
+    AudioFeatures:
+      type: object
+      description: Audio characteristics of a scene
+      properties:
+        music_intensity:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          example: 0.8
+        has_speech:
+          type: boolean
+          example: true
+        sound_effects:
+          type: array
+          items:
+            type: string
+          example: ["crowd_cheer", "whistle"]
+        audio_quality:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          example: 0.85
+
+    Scene:
+      type: object
+      description: Complete scene data with all features
+      required:
+        - scene_id
+        - video_id
+        - start_time
+        - end_time
+        - duration
+      properties:
+        scene_id:
+          type: string
+          example: "scene_abc123_001"
+        video_id:
+          type: string
+          example: "vid_abc123def456"
+        start_time:
+          type: number
+          format: float
+          example: 10.5
+        end_time:
+          type: number
+          format: float
+          example: 15.8
+        duration:
+          type: number
+          format: float
+          example: 5.3
+        keyframe_url:
+          type: string
+          format: uri
+          example: "https://s3.amazonaws.com/bucket/keyframes/scene_001.jpg"
+        visual:
+          $ref: '#/components/schemas/VisualFeatures'
+        emotional:
+          $ref: '#/components/schemas/EmotionalFeatures'
+        narrative:
+          $ref: '#/components/schemas/NarrativeFeatures'
+        audio:
+          $ref: '#/components/schemas/AudioFeatures'
+        tags:
+          type: array
+          items:
+            type: string
+          example: ["action", "goal", "celebration"]
+        description:
+          type: string
+          example: "Player scores a goal, crowd celebrates"
+        objects:
+          type: array
+          items:
+            type: string
+          example: ["ball", "player", "goal_post"]
+        people_count:
+          type: integer
+          example: 15
+        created_at:
+          type: string
+          format: date-time
+          example: "2024-12-17T10:35:20Z"

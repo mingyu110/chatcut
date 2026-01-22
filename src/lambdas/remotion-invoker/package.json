@@ -1,0 +1,12 @@
+{
+  "name": "remotion-invoker",
+  "version": "1.0.0",
+  "description": "Lambda function to invoke Remotion Lambda for video rendering",
+  "main": "index.js",
+  "scripts": {
+    "build": "npm install --production && zip -r deployment.zip ."
+  },
+  "dependencies": {
+    "@remotion/lambda-client": "4.0.405"
+  }
+}

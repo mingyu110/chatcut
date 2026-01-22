@@ -1,0 +1,27 @@
+# =============================================================================
+# Video Pre-Analysis System - Example Terraform Variables
+# =============================================================================
+# Copy this file to terraform.tfvars and customize for your environment
+# =============================================================================
+
+# General Configuration
+aws_region   = "us-east-1"
+environment  = "Production"
+name_prefix  = "video-preanalysis"
+table_prefix = ""
+bucket_prefix = "video-preanalysis"
+
+# Security Configuration (optional)
+# kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012"
+
+# S3 Configuration
+s3_force_destroy = false
+
+# Lambda Configuration
+lambda_deployment_package = "lambda_placeholder.zip"
+lambda_source_code_hash   = ""
+remotion_function_name    = "remotion-render"
+
+# CloudWatch Configuration
+enable_cloudwatch_alarms = true
+# alarm_sns_topic_arn = "arn:aws:sns:us-east-1:123456789012:alerts"

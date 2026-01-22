@@ -1,0 +1,32 @@
+{
+  "name": "chatcut-remotion",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Remotion video rendering for Chatcut.io",
+  "scripts": {
+    "start": "remotion studio",
+    "build": "remotion bundle --out-dir=build",
+    "render": "remotion render",
+    "render:local": "node render.mjs",
+    "docker:build": "docker build -t chatcut-remotion .",
+    "docker:run": "docker run --rm -v $(pwd)/output:/output chatcut-remotion",
+    "sites:create": "remotion lambda sites create --site-name=chatcut",
+    "sites:ls": "remotion lambda sites ls"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.500.0",
+    "@aws-sdk/client-s3": "^3.500.0",
+    "@remotion/bundler": "^4.0.0",
+    "@remotion/cli": "^4.0.0",
+    "@remotion/lambda": "^4.0.0",
+    "@remotion/player": "^4.0.0",
+    "@remotion/renderer": "^4.0.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "remotion": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.2.0",
+    "typescript": "^5.0.0"
+  }
+}
